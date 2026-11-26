@@ -1,0 +1,252 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://balancebot.local/schema/balancelog-v1.json",
+  "title": "BalanceLog v1",
+  "description": "Формат лога сессии BalanceBot. Один файл = одна сессия (Start -> Stop). Имя файла: <ISO-timestamp>_<mode>.json. Неизвестные поля разрешены везде и не теряются при разборе.",
+  "type": "object",
+  "required": ["format", "session_id", "started_at", "runs"],
+  "additionalProperties": true,
+  "properties": {
+    "format": {
+      "description": "Литерал версии формата.",
+      "const": "balancelog/1"
+    },
+    "session_id": {
+      "description": "Идентификатор сессии; на практике ISO-таймстамп старта с заменой ':' и '.' на '-'.",
+      "type": "string",
+      "minLength": 1
+    },
+    "started_at": {
+      "description": "Момент старта сессии, ISO 8601.",
+      "type": "string"
+    },
+    "ended_at": {
+      "description": "Момент штатного завершения сессии, ISO 8601. Отсутствует при обрыве.",
+      "type": "string"
+    },
+    "project": { "$ref": "#/definitions/projectInfo" },
+    "meta": { "$ref": "#/definitions/sessionMeta" },
+    "events": {
+      "description": "Хронология сессии.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/sessionEvent" }
+    },
+    "runs": {
+      "description": "Записи прогонов в порядке выполнения.",
+      "type": "array",
+      "items": { "$ref": "#/definitions/runRecord" }
+    }
+  },
+
+  "definitions": {
+    "projectInfo": {
+      "description": "Паспорт проекта. Произвольные добавления разрешены.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "engine": { "type": "string" }
+      }
+    },
+
+    "sessionMeta": {
+      "description": "Паспорт запуска бота. Произвольные добавления разрешены.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "mode": { "type": "string" },
+        "policy": { "type": "string" },
+        "seed": { "type": ["string", "number", "null"] },
+        "speed": { "type": "number" }
+      }
+    },
+
+    "sessionEvent": {
+      "description": "Событие сессии. Поля payload произвольны.",
+      "type": "object",
+      "required": ["t", "type"],
+      "additionalProperties": true,
+      "properties": {
+        "t": {
+          "description": "Unix-время в миллисекундах (Date.now()).",
+          "type": "number"
+        },
+        "type": {
+          "description": "Тип события: run_started, run_finished, choice_made, purchase, произвольный.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+
+    "runRecord": {
+      "description": "Один прогон. unit и outcome обязательны, остальные блоки могут отсутствовать.",
+      "type": "object",
+      "required": ["unit", "outcome"],
+      "additionalProperties": true,
+      "properties": {
+        "run_id": {
+          "description": "Уникальный ключ прогона. При отсутствии генерируется как ${session_id}#${index}.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "Позиция на оси прогрессии: уровень / этаж / матч / волна-цель. Единственная ось X агрегатов.",
+          "type": "number"
+        },
+        "unit_label": {
+          "description": "Человекочитаемая подпись единицы прогрессии.",
+          "type": "string"
+        },
+        "outcome": {
+          "description": "Исход прогона. Классификация success/failure задаётся конфигом дашборда, не форматом.",
+          "type": "string",
+          "minLength": 1
+        },
+        "policy": {
+          "description": "Имя политики (стратегии) бота, с которой сыгран прогон.",
+          "type": "string"
+        },
+        "duration_ms": {
+          "description": "Длительность прогона в мс игрового времени.",
+          "type": "number"
+        },
+        "dimensions": { "$ref": "#/definitions/dimensionMap" },
+        "metrics": { "$ref": "#/definitions/numberMap" },
+        "breakdowns": { "$ref": "#/definitions/breakdownMap" },
+        "matrices": { "$ref": "#/definitions/matrixMap" },
+        "choices": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/choiceEntry" }
+        },
+        "spend": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/spendEntry" }
+        },
+        "state_before": { "$ref": "#/definitions/numberMap" },
+        "recorded_at": {
+          "description": "Момент записи прогона, ISO 8601. Используется для сортировки и runsTimeline.",
+          "type": "string"
+        }
+      }
+    },
+
+    "dimensionMap": {
+      "description": "Произвольные срезы для фильтрации: глава, сложность, режим, сид.",
+      "type": "object",
+      "additionalProperties": { "type": ["string", "number", "boolean", "null"] }
+    },
+
+    "numberMap": {
+      "description": "Плоская карта string -> number.",
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    },
+
+    "breakdownMap": {
+      "description": "Один уровень вложенности: имя разреза -> категория -> число.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/numberMap" }
+    },
+
+    "matrixMap": {
+      "description": "Два уровня: имя матрицы -> bucket -> категория -> число. Bucket = внутренняя ось прогона (волна, тик, минута, круг).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "$ref": "#/definitions/numberMap" }
+      }
+    },
+
+    "choiceEntry": {
+      "description": "Выбор, сделанный ботом ВНУТРИ прогона.",
+      "type": "object",
+      "required": ["group", "key"],
+      "additionalProperties": true,
+      "properties": {
+        "group": {
+          "description": "Класс выбора: bonus, perk, item, card, shop.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": { "type": "string", "minLength": 1 },
+        "at_ms": {
+          "description": "Момент выбора от начала прогона, мс.",
+          "type": "number"
+        },
+        "cost": { "type": "number" },
+        "label": { "type": "string" }
+      }
+    },
+
+    "spendEntry": {
+      "description": "Покупка, сделанная ботом ПЕРЕД прогоном (мета-прокачка).",
+      "type": "object",
+      "required": ["group", "key"],
+      "additionalProperties": true,
+      "properties": {
+        "group": {
+          "description": "Класс покупки: skill, boost, unlock, equipment.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": { "type": "string", "minLength": 1 },
+        "rank": {
+          "description": "Ранг/уровень после покупки. Разные ранги одного ключа агрегируются раздельно.",
+          "type": "number"
+        },
+        "cost": { "type": "number" },
+        "label": { "type": "string" }
+      }
+    }
+  },
+
+  "examples": [
+    {
+      "format": "balancelog/1",
+      "session_id": "2026-08-18T12-00-00-000Z",
+      "started_at": "2026-08-18T12:00:00.000Z",
+      "ended_at": "2026-08-18T12:41:12.000Z",
+      "project": { "name": "HEXSTORM", "version": "0.20.39", "engine": "phaser4" },
+      "meta": { "mode": "story", "policy": "Primal", "seed": null, "speed": 1 },
+      "events": [{ "t": 1715000000, "type": "run_started", "run": 3 }],
+      "runs": [
+        {
+          "run_id": "2026-08-18T12-00-00-000Z#0",
+          "unit": 3,
+          "unit_label": "L3",
+          "outcome": "win",
+          "policy": "Primal",
+          "duration_ms": 145000,
+          "dimensions": { "chapter": 1, "difficulty": "normal", "mode": "story" },
+          "metrics": { "kills": 87, "income_total": 500 },
+          "breakdowns": { "income_by_source": { "buildings": 320, "enemies": 180 } },
+          "matrices": { "damage_by_wave": { "0": { "interceptor": 120, "arrow": 45 } } },
+          "choices": [{ "group": "bonus", "key": "cannon", "at_ms": 12000, "cost": 0, "label": "Cannon" }],
+          "spend": [{ "group": "skill", "key": "hull", "rank": 1, "cost": 200, "label": "Hull" }],
+          "state_before": { "currency": 2992, "needed_total": 5200, "deficit": 2208 },
+          "recorded_at": "2026-08-18T12:02:25.000Z"
+        }
+      ]
+    },
+    {
+      "format": "balancelog/1",
+      "session_id": "2026-08-18T15-30-00-000Z",
+      "started_at": "2026-08-18T15:30:00.000Z",
+      "project": { "name": "GenericRoguelike", "version": "0.1.0", "engine": "unity" },
+      "meta": { "mode": "descend", "policy": "Greedy", "seed": 42, "speed": 4 },
+      "events": [],
+      "runs": [
+        {
+          "unit": 7,
+          "outcome": "death",
+          "metrics": { "hp_left": 0, "gold": 340, "damage_taken": 512 },
+          "matrices": { "damage_by_room": { "1": { "slime": 12 }, "2": { "archer": 40, "slime": 8 } } },
+          "choices": [{ "group": "item", "key": "iron_shield" }],
+          "spend": [],
+          "state_before": { "meta_currency": 120 }
+        }
+      ]
+    }
+  ]
+}
